@@ -1,0 +1,40 @@
+/// Retail industries (SNI 2007 / NACE Rev. 2) included from SCB's retail sales index.
+table dim_branch
+
+	/// SNI 2007 industry code, e.g. 47.71 = clothing stores. Key to fact_retail.
+	column BranchCode
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: BranchCode
+
+	/// Readable industry name.
+	column BranchName
+		dataType: string
+		summarizeBy: none
+		sourceColumn: BranchName
+		sortByColumn: SortOrder
+
+	/// Display order for BranchName.
+	column SortOrder
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: SortOrder
+
+	partition dim_branch = m
+		mode: import
+		source =
+				let
+				    Source = #table(
+				        type table [BranchCode = text, BranchName = text, SortOrder = Int64.Type],
+				        {
+				            {"47.71", "Clothing stores", 1},
+				            {"47.71-47.72", "Clothing and footwear", 2},
+				            {"47.91", "Online and mail order", 3},
+				            {"47", "All retail", 4}
+				        }
+				    )
+				in
+				    Source

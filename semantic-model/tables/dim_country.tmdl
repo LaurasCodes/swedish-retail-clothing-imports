@@ -1,0 +1,39 @@
+/// Trading partners (country of consignment) from SCB, grouped into sourcing regions. One row per country.
+table dim_country
+
+	/// ISO 2-letter code used by SCB, e.g. CN. Key to fact_imports.
+	column CountryCode
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: CountryCode
+
+	/// Country name as published by SCB.
+	column CountryName
+		dataType: string
+		dataCategory: Country
+		summarizeBy: none
+		sourceColumn: CountryName
+
+	/// Asia, EU, Europe non-EU or Rest of world. Built in Power Query from the country code.
+	column SourcingRegion
+		dataType: string
+		summarizeBy: none
+		sourceColumn: SourcingRegion
+
+	partition dim_country = m
+		mode: import
+		source =
+				let
+				    Source = scb_imports_raw,
+				    Countries = Table.Distinct(Table.SelectColumns(Table.SelectRows(Source, each [CountryCode] <> "TOT"), {"CountryCode", "CountryName"})),
+				    Asia = {"CN","BD","IN","VN","PK","KH","MM","LK","ID","HK","TW","KR","JP","TH","MY","PH"},
+				    EU = {"AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES"},
+				    EuropeOther = {"NO","GB","CH","TR","UA","RS","MK","BA","AL","MD","IS"},
+				    AddRegion = Table.AddColumn(Countries, "SourcingRegion", each
+				        if List.Contains(Asia, [CountryCode]) then "Asia"
+				        else if List.Contains(EU, [CountryCode]) then "EU"
+				        else if List.Contains(EuropeOther, [CountryCode]) then "Europe, non-EU"
+				        else "Rest of world", type text)
+				in
+				    AddRegion

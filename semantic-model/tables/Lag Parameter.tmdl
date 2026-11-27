@@ -1,0 +1,49 @@
+/// What-if parameter: how many months imports are shifted before comparing them with clothing sales (0–6).
+table 'Lag Parameter'
+
+	/// The lag chosen in the slicer (defaults to 0 months).
+	measure 'Lag Value' = SELECTEDVALUE ( 'Lag Parameter'[Lag (months)], 0 )
+		formatString: 0
+		displayFolder: Lead–lag
+
+	/// Pearson correlation between imports YoY % (shifted by the chosen lag) and clothing sales YoY %, across the months in context. Uses year-on-year growth so seasonality does not drive the result.
+	measure 'Lag Correlation' =
+			VAR t =
+			    FILTER (
+			        ADDCOLUMNS (
+			            VALUES ( dim_date[YearMonth] ),
+			            "@x", [Imports YoY % (lagged)],
+			            "@y", [Clothing Sales YoY %]
+			        ),
+			        NOT ISBLANK ( [@x] ) && NOT ISBLANK ( [@y] )
+			    )
+			VAR mx = AVERAGEX ( t, [@x] )
+			VAR my = AVERAGEX ( t, [@y] )
+			VAR cov = SUMX ( t, ( [@x] - mx ) * ( [@y] - my ) )
+			VAR sx = SQRT ( SUMX ( t, ( [@x] - mx ) ^ 2 ) )
+			VAR sy = SQRT ( SUMX ( t, ( [@y] - my ) ^ 2 ) )
+			RETURN
+			    DIVIDE ( cov, sx * sy )
+		formatString: 0.00
+		displayFolder: Lead–lag
+
+	/// The lag (0–6 months) with the highest correlation between imports and clothing sales.
+	measure 'Best Lag (months)' =
+			VAR t = ADDCOLUMNS ( ALL ( 'Lag Parameter'[Lag (months)] ), "@r", [Lag Correlation] )
+			RETURN
+			    MAXX ( TOPN ( 1, t, [@r], DESC ), 'Lag Parameter'[Lag (months)] )
+		formatString: 0
+		displayFolder: Lead–lag
+
+	/// Number of months imports are shifted (0–6).
+	column 'Lag (months)'
+		dataType: int64
+		isDataTypeInferred
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: [Lag (months)]
+
+	partition 'Lag Parameter' = calculated
+		mode: import
+		source =
+				SELECTCOLUMNS ( GENERATESERIES ( 0, 6, 1 ), "Lag (months)", [Value] )

@@ -1,0 +1,72 @@
+/// Calendar table, one row per day from Jan 2015 to Dec 2026. Marked as the model's date table; facts join on the first day of each month.
+table dim_date
+	dataCategory: Time
+
+	/// Calendar date (one row per day). Key used by the relationships and by time intelligence.
+	column Date
+		dataType: dateTime
+		isDataTypeInferred
+		isKey
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: [Date]
+
+	/// Calendar year.
+	column Year
+		dataType: int64
+		isDataTypeInferred
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: [Year]
+
+	/// Month number 1–12. Used to sort MonthName.
+	column MonthNo
+		dataType: int64
+		isDataTypeInferred
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: [MonthNo]
+
+	/// Short month name (Jan–Dec), sorted by MonthNo.
+	column MonthName
+		dataType: string
+		isDataTypeInferred
+		summarizeBy: none
+		sourceColumn: [MonthName]
+		sortByColumn: MonthNo
+
+	/// First day of the month. Use this on chart axes for monthly trends.
+	column MonthStart
+		dataType: dateTime
+		isDataTypeInferred
+		formatString: mmm yyyy
+		summarizeBy: none
+		sourceColumn: [MonthStart]
+
+	/// Year and month as text, e.g. 2026-09. Used to iterate months in the correlation measures.
+	column YearMonth
+		dataType: string
+		isDataTypeInferred
+		summarizeBy: none
+		sourceColumn: [YearMonth]
+
+	/// Calendar quarter, e.g. Q3.
+	column Quarter
+		dataType: string
+		isDataTypeInferred
+		summarizeBy: none
+		sourceColumn: [Quarter]
+
+	partition dim_date = calculated
+		mode: import
+		source =
+				ADDCOLUMNS (
+				    CALENDAR ( DATE ( 2015, 1, 1 ), DATE ( 2026, 12, 31 ) ),
+				    "Year", YEAR ( [Date] ),
+				    "MonthNo", MONTH ( [Date] ),
+				    "MonthName", FORMAT ( [Date], "MMM" ),
+				    "MonthStart", DATE ( YEAR ( [Date] ), MONTH ( [Date] ), 1 ),
+				    "YearMonth", FORMAT ( [Date], "YYYY-MM" ),
+				    "Quarter", "Q" & QUARTER ( [Date] )
+				)

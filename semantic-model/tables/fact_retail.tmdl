@@ -1,0 +1,116 @@
+/// Monthly retail sales index by industry from SCB table TAB3948 (2021 = 100). Grain: one row per industry per month.
+table fact_retail
+
+	/// Clothing stores (SNI 47.71) sales index at current prices, 2021 = 100. Averaged over the months in context.
+	measure 'Clothing Sales Index' = CALCULATE ( AVERAGE ( fact_retail[SalesIndexCurrent] ), KEEPFILTERS ( dim_branch[BranchCode] = "47.71" ) )
+		formatString: #,0.0
+		displayFolder: Retail
+
+	/// Clothing stores sales index at constant prices (volume), 2021 = 100. Removes price changes.
+	measure 'Clothing Volume Index' = CALCULATE ( AVERAGE ( fact_retail[SalesIndexVolume] ), KEEPFILTERS ( dim_branch[BranchCode] = "47.71" ) )
+		formatString: #,0.0
+		displayFolder: Retail
+
+	/// Change in clothing stores' sales (current prices) against the same period one year earlier.
+	measure 'Clothing Sales YoY %' =
+			VAR Cur = [Clothing Sales Index]
+			VAR PY = CALCULATE ( [Clothing Sales Index], SAMEPERIODLASTYEAR ( dim_date[Date] ) )
+			RETURN
+			    IF ( NOT ISBLANK ( Cur ) && NOT ISBLANK ( PY ), DIVIDE ( Cur - PY, PY ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Retail
+
+	/// Clothing sales volume in the selected period compared with the 2019 average (pre-pandemic baseline).
+	measure 'Clothing Volume vs 2019' =
+			VAR Cur = [Clothing Volume Index]
+			VAR Base = CALCULATE ( [Clothing Volume Index], REMOVEFILTERS ( dim_date ), dim_date[Year] = 2019 )
+			RETURN
+			    DIVIDE ( Cur - Base, Base )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Retail
+
+	/// Sales index at current prices for the industry selected in context (use with dim_branch).
+	measure 'Retail Sales Index' = AVERAGE ( fact_retail[SalesIndexCurrent] )
+		formatString: #,0.0
+		displayFolder: Retail
+
+	/// Share of the period's clothing store sales falling in each calendar month: the seasonal profile.
+	measure 'Clothing Sales Month Share' =
+			VAR ThisMonth = CALCULATE ( SUM ( fact_retail[SalesIndexCurrent] ), KEEPFILTERS ( dim_branch[BranchCode] = "47.71" ) )
+			VAR AllMonths = CALCULATE ( SUM ( fact_retail[SalesIndexCurrent] ), KEEPFILTERS ( dim_branch[BranchCode] = "47.71" ), REMOVEFILTERS ( dim_date[MonthName], dim_date[MonthNo] ) )
+			RETURN
+			    DIVIDE ( ThisMonth, AllMonths )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Lead–lag
+
+	/// SNI 2007 industry code. Joins to dim_branch.
+	column BranchCode
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: BranchCode
+
+	/// First day of the month. Joins to dim_date[Date].
+	column MonthDate
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: MonthDate
+
+	/// Sales index at current prices, 2021 = 100.
+	column SalesIndexCurrent
+		dataType: double
+		formatString: #,0.0
+		isHidden
+		summarizeBy: average
+		sourceColumn: SalesIndexCurrent
+
+	/// Sales index at constant prices (volume), 2021 = 100.
+	column SalesIndexVolume
+		dataType: double
+		formatString: #,0.0
+		isHidden
+		summarizeBy: average
+		sourceColumn: SalesIndexVolume
+
+	/// Seasonally and working-day adjusted volume index, 2021 = 100.
+	column SalesIndexVolumeSA
+		dataType: double
+		formatString: #,0.0
+		isHidden
+		summarizeBy: average
+		sourceColumn: SalesIndexVolumeSA
+
+	partition fact_retail = m
+		mode: import
+		source =
+				let
+				    // SCB table TAB3948: retail sales index by industry (SNI 2007), 2021 = 100, monthly
+				    Source = Csv.Document(
+				        Web.Contents(
+				            "https://api.scb.se/OV0104/v2beta/api/v2/tables/TAB3948/data",
+				            [Query = [
+				                lang = "en",
+				                #"valueCodes[SNI2007]" = "47,47.71,47.71-47.72,47.91",
+				                #"valueCodes[ContentsCode]" = "000006VV,000006VS,000006VX",
+				                #"valueCodes[Tid]" = "from(2015M01)",
+				                outputFormat = "csv",
+				                outputFormatParams = "SeparatorSemicolon,UseCodes",
+				                stub = "SNI2007,Tid",
+				                heading = "ContentsCode"
+				            ]]
+				        ),
+				        [Delimiter = ";", Encoding = 1252, QuoteStyle = QuoteStyle.Csv]
+				    ),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Renamed = Table.RenameColumns(Promoted, {{"SNI2007", "BranchCode"}, {"Tid", "Period"}, {"000006VV", "SalesIndexCurrent"}, {"000006VS", "SalesIndexVolume"}, {"000006VX", "SalesIndexVolumeSA"}}),
+				    AddMonth = Table.AddColumn(Renamed, "MonthDate", each #date(Number.From(Text.Start([Period], 4)), Number.From(Text.Middle([Period], 5, 2)), 1), type date),
+				    Typed = Table.TransformColumns(AddMonth, {
+				        {"SalesIndexCurrent", each try Number.From(_, "en-US") otherwise null, type number},
+				        {"SalesIndexVolume", each try Number.From(_, "en-US") otherwise null, type number},
+				        {"SalesIndexVolumeSA", each try Number.From(_, "en-US") otherwise null, type number}
+				    }),
+				    Result = Table.SelectColumns(Typed, {"BranchCode", "MonthDate", "SalesIndexCurrent", "SalesIndexVolume", "SalesIndexVolumeSA"})
+				in
+				    Result

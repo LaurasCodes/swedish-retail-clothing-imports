@@ -1,0 +1,90 @@
+/// Monthly import value of clothing (SITC 84) into Sweden by country of consignment, SCB table TAB3198. Grain: one row per country per month.
+table fact_imports
+
+	/// Import value of clothing (SITC 84) in SEK for the current filter context.
+	measure 'Import Value' = SUM ( fact_imports[ImportValueSEK] )
+		formatString: #,0
+		displayFolder: Imports
+
+	/// Import value in billions of SEK, for cards and charts.
+	measure 'Import Value (SEK bn)' = DIVIDE ( [Import Value], 1E9 )
+		formatString: #,0.0
+		displayFolder: Imports
+
+	/// Change in import value against the same period one year earlier.
+	measure 'Imports YoY %' =
+			VAR Cur = [Import Value]
+			VAR PY = CALCULATE ( [Import Value], SAMEPERIODLASTYEAR ( dim_date[Date] ) )
+			RETURN
+			    IF ( NOT ISBLANK ( Cur ) && NOT ISBLANK ( PY ), DIVIDE ( Cur - PY, PY ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Imports
+
+	/// Imports YoY % shifted back by the number of months chosen in the Lag slicer, so imports can be compared with later sales.
+	measure 'Imports YoY % (lagged)' =
+			VAR n = [Lag Value]
+			RETURN
+			    CALCULATE ( [Imports YoY %], DATEADD ( dim_date[Date], -n, MONTH ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Lead–lag
+
+	/// Share of total clothing imports consigned from the country or region in context.
+	measure 'Origin Share' = DIVIDE ( [Import Value], CALCULATE ( [Import Value], ALL ( dim_country ) ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Sourcing
+
+	/// Share of clothing imports consigned from China.
+	measure 'China Share' = DIVIDE ( CALCULATE ( [Import Value], dim_country[CountryCode] = "CN" ), CALCULATE ( [Import Value], ALL ( dim_country ) ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Sourcing
+
+	/// Share of clothing imports consigned from Asian producing countries.
+	measure 'Asia Share' = DIVIDE ( CALCULATE ( [Import Value], dim_country[SourcingRegion] = "Asia" ), CALCULATE ( [Import Value], ALL ( dim_country ) ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Sourcing
+
+	/// Share of imports from the five largest countries in the period: a simple concentration (sourcing risk) indicator.
+	measure 'Top 5 Origin Share' =
+			VAR Top5 = TOPN ( 5, ALL ( dim_country[CountryCode] ), [Import Value] )
+			RETURN
+			    DIVIDE ( SUMX ( Top5, [Import Value] ), CALCULATE ( [Import Value], ALL ( dim_country ) ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Sourcing
+
+	/// Share of the period's imports arriving in each calendar month: the seasonal profile.
+	measure 'Import Month Share' = DIVIDE ( [Import Value], CALCULATE ( [Import Value], REMOVEFILTERS ( dim_date[MonthName], dim_date[MonthNo] ) ) )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: Lead–lag
+
+	/// Country of consignment code. Joins to dim_country.
+	column CountryCode
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: CountryCode
+
+	/// First day of the month the goods were imported. Joins to dim_date[Date].
+	column MonthDate
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isHidden
+		summarizeBy: none
+		sourceColumn: MonthDate
+
+	/// Import value in SEK (SCB publishes SEK thousand; multiplied by 1,000 in Power Query).
+	column ImportValueSEK
+		dataType: double
+		formatString: #,0
+		isHidden
+		summarizeBy: sum
+		sourceColumn: ImportValueSEK
+
+	partition fact_imports = m
+		mode: import
+		source =
+				let
+				    Source = scb_imports_raw,
+				    NoTotal = Table.SelectRows(Source, each [CountryCode] <> "TOT" and [ImportValueSEK] <> null),
+				    Result = Table.SelectColumns(NoTotal, {"CountryCode", "MonthDate", "ImportValueSEK"})
+				in
+				    Result
