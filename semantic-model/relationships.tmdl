@@ -1,0 +1,15 @@
+relationship 1a2b3c4d-0001-4000-8000-000000000001
+	fromColumn: fact_imports.MonthDate
+	toColumn: dim_date.Date
+
+relationship 1a2b3c4d-0002-4000-8000-000000000002
+	fromColumn: fact_imports.CountryCode
+	toColumn: dim_country.CountryCode
+
+relationship 1a2b3c4d-0003-4000-8000-000000000003
+	fromColumn: fact_retail.MonthDate
+	toColumn: dim_date.Date
+
+relationship 1a2b3c4d-0004-4000-8000-000000000004
+	fromColumn: fact_retail.BranchCode
+	toColumn: dim_branch.BranchCode

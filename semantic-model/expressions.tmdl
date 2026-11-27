@@ -1,0 +1,34 @@
+expression scb_imports_raw =
+		let
+		    // SCB table TAB3198: imports by trading partner and SITC commodity group, monthly
+		    Source = Csv.Document(
+		        Web.Contents(
+		            "https://api.scb.se/OV0104/v2beta/api/v2/tables/TAB3198/data",
+		            [Query = [
+		                lang = "en",
+		                #"valueCodes[Handelspartner]" = "*",
+		                #"valueCodes[VarugruppSITCrev3]" = "84",
+		                #"valueCodes[ContentsCode]" = "HA0201CJ",
+		                #"valueCodes[Tid]" = "from(2015M01)",
+		                outputFormat = "csv",
+		                outputFormatParams = "SeparatorSemicolon,UseCodesAndTexts",
+		                stub = "Handelspartner,Tid",
+		                heading = "ContentsCode,VarugruppSITCrev3"
+		            ]]
+		        ),
+		        [Delimiter = ";", Encoding = 1252, QuoteStyle = QuoteStyle.Csv]
+		    ),
+		    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+		    Cols = Table.ColumnNames(Promoted),
+		    Renamed = Table.RenameColumns(Promoted, {{Cols{0}, "Partner"}, {Cols{1}, "Period"}, {Cols{2}, "ValueText"}}),
+		    AddCode = Table.AddColumn(Renamed, "CountryCode", each Text.Trim(Text.BeforeDelimiter([Partner], " - ")), type text),
+		    AddName = Table.AddColumn(AddCode, "CountryName", each Text.Trim(Text.AfterDelimiter([Partner], " - ")), type text),
+		    AddMonth = Table.AddColumn(AddName, "MonthDate", each #date(Number.From(Text.Start([Period], 4)), Number.From(Text.Middle([Period], 5, 2)), 1), type date),
+		    AddValue = Table.AddColumn(AddMonth, "ImportValueSEK", each try Number.From([ValueText], "en-US") * 1000 otherwise null, type number),
+		    Result = Table.SelectColumns(AddValue, {"CountryCode", "CountryName", "MonthDate", "ImportValueSEK"})
+		in
+		    Result
+	lineageTag: 0b8f6d2e-5d1a-4b7e-9f3a-1c2d3e4f5a01
+
+	annotation PBI_ResultType = Table
+
